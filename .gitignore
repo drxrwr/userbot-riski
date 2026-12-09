@@ -1,0 +1,6 @@
+# rahasia & data lokal — jangan pernah masuk GitHub
+*.session
+*.session-journal
+data.json
+venv/
+__pycache__/
