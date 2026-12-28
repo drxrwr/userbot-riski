@@ -46,9 +46,34 @@ Di tengah proses ada pilihan login:
 Setelah userbot jalan, ketik **`/pasang`** di grup notif (dari akun Rendi atau akun 2).
 Riski membalas **"✅ Grup ini sekarang jadi tempat notif"** — selesai.
 
+## Notif lewat bot (supaya akun 2 ikut dapat pemberitahuan)
+1. Buat bot di **@BotFather** → `/newbot` → catat token-nya. **Jangan dikirim ke siapa pun.**
+2. Masukkan bot itu ke **grup notif** (grup Info cv).
+3. Di VPS, tambahkan satu baris di **akhir** `config.py` (`nano config.py`):
+   ```
+   BOT_TOKEN = "token-dari-botfather"
+   ```
+4. `sudo systemctl restart userbot-riski` → bot mengirim "✅ Userbot Riski aktif (notif lewat bot)" di grup notif.
+
+Kalau bot gagal kirim, notif otomatis dikirim lewat akun Riski seperti biasa.
+
+## Akun 2 ikut memantau (hanya membaca)
+Akun 2 tidak pernah mengirim apa pun. Bedanya dengan Riski:
+- kata kunci sendiri, **tanpa** "open book" dan "[angka] set" (atur dengan `/kata2`, `/tambah2`, `/hapus2`)
+- grup yang **diarsipkan** di akun 2 tidak dipantau (daftar arsip dicek tiap 5 menit)
+
+Pasang sekali di VPS:
+```
+cd ~/userbot-riski
+./venv/bin/python login.py akun2
+sudo systemctl restart userbot-riski
+```
+Login pakai nomor akun 2 + kode yang dikirim ke Telegram akun 2.
+
 ## Perintah (ketik di grup notif, dari akun Rendi atau akun 2)
 - `/pasang` — jadikan grup ini tempat notif
 - `/kata` — lihat kata kunci
+- `/kata2`, `/tambah2 kata`, `/hapus2 kata` — kata kunci khusus akun 2
 - `/tambah kata` — tambah, contoh `/tambah butuh data`
 - `/hapus kata` — hapus, contoh `/hapus open book`
 - `/blokir @username` — blokir orang (atau **balas notifnya** dengan `/blokir`)
