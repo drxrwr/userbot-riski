@@ -83,6 +83,8 @@ dan `sudo systemctl restart userbot-riski`. Untuk kembali ke Riski, hapus baris 
 - `/buka @username` — buka blokir
 - `/blokir` — lihat daftar yang diblokir
 - `/status` — ringkasan (jumlah grup Riski, notif hari ini)
+- `/jam 19-02` — notif berbunyi hanya jam 19.00–02.00 WIB, di luar itu masuk tanpa bunyi (`/jam` lihat, `/jam off` selalu bunyi)
+- `/stay` / `/selesai` — notif selalu berbunyi sampai /selesai, lalu kembali ke jadwal /jam
 - `/jeda` / `/lanjut` — matikan / nyalakan notif
 
 ## Aturan aman untuk akun Riski

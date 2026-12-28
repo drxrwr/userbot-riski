@@ -15,6 +15,7 @@ Lalu:                        python userbot.py
 import asyncio
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.request
@@ -59,6 +60,8 @@ def muat() -> dict:
     data.setdefault("blokir_username", [u.lower() for u in config.BLOKIR_AWAL])
     data.setdefault("grup_notif", None)  # id grup tempat notif (diisi lewat /pasang)
     # Akun 2: tanpa "open book" dan "[angka] set"
+    data.setdefault("jam_bunyi", None)  # [mulai, selesai] jam WIB notif berbunyi; None = selalu bunyi
+    data.setdefault("stay", False)      # True = selalu bunyi sampai /selesai
     data.setdefault("kata_akun2", [k for k in config.KATA_KUNCI_AWAL if normal(k) not in KATA_BOOK])
     return data
 
@@ -68,6 +71,28 @@ DATA = muat()
 
 def simpan() -> None:
     FILE_DATA.write_text(json.dumps(DATA, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def senyap_sekarang(jam=None) -> bool:
+    """True kalau notif dikirim tanpa bunyi: di luar jam bunyi dan tidak sedang /stay."""
+    if DATA["stay"] or not DATA["jam_bunyi"]:
+        return False
+    mulai, selesai = DATA["jam_bunyi"]
+    j = datetime.now(WIB).hour if jam is None else jam
+    if mulai == selesai:
+        return False
+    bunyi = mulai <= j < selesai if mulai < selesai else (j >= mulai or j < selesai)
+    return not bunyi
+
+
+def teks_jam() -> str:
+    if DATA["stay"]:
+        return "🔔 Mode stay: notif selalu berbunyi (ketik /selesai untuk kembali ke jadwal)."
+    if not DATA["jam_bunyi"]:
+        return "🔔 Notif selalu berbunyi. Atur jam bunyi: /jam 19-02"
+    m, s_ = DATA["jam_bunyi"]
+    return (f"🔔 Notif berbunyi jam {m:02d}.00–{s_:02d}.00 WIB, di luar itu masuk tanpa bunyi.\n"
+            f"Sekarang: {'🔕 senyap' if senyap_sekarang() else '🔔 berbunyi'}")
 
 
 def hari_ini() -> str:
@@ -161,6 +186,7 @@ async def kirim_notif(teks_notif: str, data_orang: list) -> list:
     if BOT_TOKEN and DATA["grup_notif"]:
         m = await kirim_aman(lambda: bot_api("sendMessage", {
             "chat_id": DATA["grup_notif"], "text": teks_notif,
+            "disable_notification": senyap_sekarang(),
             "link_preview_options": {"is_disabled": True}}))
         if m:
             hasil.append(("bot", m["message_id"]))
@@ -171,7 +197,8 @@ async def kirim_notif(teks_notif: str, data_orang: list) -> list:
             return hasil
         log.warning("Bot gagal kirim notif, pakai akun Riski.")
     for ent in await tujuan_notif():
-        m = await kirim_aman(lambda ent=ent: client.send_message(ent, teks_notif, link_preview=False))
+        m = await kirim_aman(lambda ent=ent: client.send_message(ent, teks_notif, link_preview=False,
+                                                                 silent=senyap_sekarang()))
         if m:
             hasil.append((ent, m.id))
             NOTIF_KE_ORANG[f"{m.chat_id}:{m.id}"] = data_orang
@@ -292,6 +319,8 @@ BANTUAN = (
     "/buka @username – buka blokir\n"
     "/blokir – lihat daftar yang diblokir\n"
     "/status – ringkasan\n"
+    "/jam 19-02 – notif berbunyi hanya jam segitu (/jam off = selalu bunyi)\n"
+    "/stay – notif selalu berbunyi sampai /selesai\n"
     "/jeda – hentikan notif sementara\n"
     "/lanjut – nyalakan notif lagi"
 )
@@ -417,6 +446,33 @@ async def perintah(event):
                     f"Kata kunci: {len(DATA['kata'])}\n"
                     f"Diblokir: {len(DATA['blokir_id']) + len(DATA['blokir_username'])}\n"
                     f"Notif hari ini: {DATA['hitung'].get(hari_ini(), 0)}")
+
+    elif cmd == "/jam":
+        if not args:
+            await balas(teks_jam())
+        elif args[0].lower() in ("off", "mati"):
+            DATA["jam_bunyi"] = None
+            simpan()
+            await balas(teks_jam())
+        else:
+            angka = [int(x) for x in re.findall(r"\d{1,2}", " ".join(args))][:2]
+            if len(angka) < 2 or any(x > 24 for x in angka):
+                await balas("Contoh: /jam 19-02  (notif berbunyi jam 19.00 sampai 02.00)")
+                return
+            a, b = (x % 24 for x in angka)
+            DATA["jam_bunyi"] = [a, b]
+            simpan()
+            await balas(teks_jam())
+
+    elif cmd == "/stay":
+        DATA["stay"] = True
+        simpan()
+        await balas(teks_jam())
+
+    elif cmd == "/selesai":
+        DATA["stay"] = False
+        simpan()
+        await balas("✅ Stay selesai.\n" + teks_jam())
 
     elif cmd == "/jeda":
         DATA["jeda"] = True
