@@ -57,23 +57,26 @@ Riski membalas **"✅ Grup ini sekarang jadi tempat notif"** — selesai.
 
 Kalau bot gagal kirim, notif otomatis dikirim lewat akun Riski seperti biasa.
 
-## Akun 2 ikut memantau (hanya membaca)
-Akun 2 tidak pernah mengirim apa pun. Bedanya dengan Riski:
-- kata kunci sendiri, **tanpa** "open book" dan "[angka] set" (atur dengan `/kata2`, `/tambah2`, `/hapus2`)
+## Ganti pemantau ke akun 2 (Riski tidak dipakai)
+Akun 2 hanya membaca, tidak pernah mengirim apa pun. Bedanya dengan Riski:
+- kata kunci **tanpa** "open book" dan "[angka] set" (atur dengan `/kata`, `/tambah`, `/hapus` seperti biasa)
 - grup yang **diarsipkan** di akun 2 tidak dipantau (daftar arsip dicek tiap 5 menit)
+- notif sebaiknya lewat **bot** (lihat bagian di atas), supaya akun 2 ikut dapat pemberitahuan
 
 Pasang sekali di VPS:
 ```
 cd ~/userbot-riski
 ./venv/bin/python login.py akun2
-sudo systemctl restart userbot-riski
 ```
-Login pakai nomor akun 2 + kode yang dikirim ke Telegram akun 2.
+Login pakai nomor akun 2 + kode yang dikirim ke Telegram akun 2. Lalu tambahkan di **akhir** `config.py`:
+```
+PEMANTAU = "akun2"
+```
+dan `sudo systemctl restart userbot-riski`. Untuk kembali ke Riski, hapus baris itu lalu restart.
 
 ## Perintah (ketik di grup notif, dari akun Rendi atau akun 2)
 - `/pasang` — jadikan grup ini tempat notif
 - `/kata` — lihat kata kunci
-- `/kata2`, `/tambah2 kata`, `/hapus2 kata` — kata kunci khusus akun 2
 - `/tambah kata` — tambah, contoh `/tambah butuh data`
 - `/hapus kata` — hapus, contoh `/hapus open book`
 - `/blokir @username` — blokir orang (atau **balas notifnya** dengan `/blokir`)

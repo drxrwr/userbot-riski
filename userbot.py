@@ -4,11 +4,12 @@ Akun Riski membaca semua grup yang ia ikuti. Kalau ada pesan yang cocok
 dengan kata kunci, notif dikirim ke grup notif (lewat bot kalau BOT_TOKEN diisi).
 Riski TIDAK pernah mengirim apa pun ke grup.
 
-Opsional: akun 2 ikut memantau grupnya (hanya membaca), dengan kata kunci
-sendiri dan melewati grup yang diarsipkan di akun 2.
+Dengan PEMANTAU = "akun2" di config.py, yang memantau adalah akun 2 (hanya
+membaca), Riski tidak dipakai: kata kunci tanpa "open book"/"[angka] set" dan
+grup yang diarsipkan di akun 2 dilewati.
 
 Jalankan login dulu sekali:  python login.py          (akun Riski)
-                             python login.py akun2    (akun 2, opsional)
+                             python login.py akun2    (akun 2)
 Lalu:                        python userbot.py
 """
 import asyncio
@@ -31,8 +32,11 @@ log = logging.getLogger("userbot-riski")
 WIB = timezone(timedelta(hours=7))
 DIR = Path(__file__).parent
 FILE_DATA = DIR / "data.json"
-SESI = str(DIR / "riski")
-SESI_AKUN2 = str(DIR / "akun2")
+PEMANTAU = (getattr(config, "PEMANTAU", "riski") or "riski").strip().lower()
+MODE_AKUN2 = PEMANTAU == "akun2"
+SESI = str(DIR / ("akun2" if MODE_AKUN2 else "riski"))
+NAMA_PEMANTAU = "akun 2" if MODE_AKUN2 else "Riski"
+KUNCI_KATA = "kata_akun2" if MODE_AKUN2 else "kata"
 BOT_TOKEN = (getattr(config, "BOT_TOKEN", "") or "").strip()
 ARSIP_DETIK = 300
 
@@ -199,7 +203,9 @@ async def pesan_grup(event):
     if event.chat_id == DATA["grup_notif"]:
         await lihat_notif_bot(event)
         return
-    await proses_pesan(event, DATA["kata"])
+    if MODE_AKUN2 and event.chat_id in ARSIP:
+        return
+    await proses_pesan(event, DATA[KUNCI_KATA])
 
 
 async def lihat_notif_bot(event):
@@ -256,53 +262,22 @@ async def proses_pesan(event, kata_kunci):
     simpan()
 
 
-# ---------- akun 2: hanya membaca ----------
-client2 = None
-ARSIP_AKUN2 = set()
+# ---------- grup yang diarsipkan (hanya untuk mode akun 2) ----------
+ARSIP = set()
 
 
-async def segarkan_arsip_akun2():
+async def segarkan_arsip():
     """Daftar grup yang diarsipkan di akun 2; diperbarui tiap 5 menit."""
-    global ARSIP_AKUN2
-    while client2 is not None:
+    global ARSIP
+    while True:
         try:
-            ARSIP_AKUN2 = {d.id async for d in client2.iter_dialogs(folder=1) if d.is_group}
+            ARSIP = {d.id async for d in client.iter_dialogs(folder=1) if d.is_group}
         except errors.FloodWaitError as e:
             await asyncio.sleep(e.seconds + 2)
             continue
         except Exception as e:
-            log.warning("Gagal membaca arsip akun 2: %s", e)
+            log.warning("Gagal membaca arsip: %s", e)
         await asyncio.sleep(ARSIP_DETIK)
-
-
-async def pesan_grup_akun2(event):
-    if event.chat_id in ARSIP_AKUN2:
-        return
-    await proses_pesan(event, DATA["kata_akun2"])
-
-
-async def nyalakan_akun2():
-    """Akun 2 ikut memantau kalau sudah login lewat: python login.py akun2"""
-    global client2
-    if not Path(SESI_AKUN2 + ".session").exists():
-        return None
-    c = TelegramClient(SESI_AKUN2, config.API_ID, config.API_HASH)
-    await c.connect()
-    if not await c.is_user_authorized():
-        log.warning("Sesi akun 2 belum login. Jalankan: python login.py akun2")
-        await c.disconnect()
-        return None
-    me = await c.get_me()
-    if me.id not in ID_SENDIRI:
-        log.warning("Sesi akun 2 bukan akun sendiri (%s); tidak dipakai.", me.id)
-        await c.disconnect()
-        return None
-    client2 = c
-    c.add_event_handler(pesan_grup_akun2, events.NewMessage(incoming=True, func=lambda e: e.is_group))
-    await c.get_dialogs()
-    asyncio.create_task(segarkan_arsip_akun2())
-    log.info("Akun 2 ikut memantau: %s (@%s)", me.first_name, me.username)
-    return c
 
 
 # ---------- perintah dari akun Rendi (chat pribadi ke Riski) ----------
@@ -312,7 +287,7 @@ BANTUAN = (
     "/kata – lihat kata kunci\n"
     "/tambah kata – tambah kata kunci (contoh: /tambah butuh data)\n"
     "/hapus kata – hapus kata kunci\n"
-    "/kata2, /tambah2, /hapus2 – sama, untuk kata kunci akun 2\n"
+
     "/blokir @username – blokir orang (atau balas notifnya dengan /blokir)\n"
     "/buka @username – buka blokir\n"
     "/blokir – lihat daftar yang diblokir\n"
@@ -338,18 +313,28 @@ def target_dari(event, args: list) -> list:
 def boleh_perintah(e) -> bool:
     if e.sender_id not in ID_PEMILIK or not (e.raw_text or "").startswith("/"):
         return False
-    if e.is_private or e.chat_id == DATA["grup_notif"]:
+    if e.chat_id == DATA["grup_notif"]:
         return True
+    # Pesan keluar akun pemantau (mode akun 2) hanya dihitung di grup notif / saat /pasang,
+    # supaya "/start" ke bot lain atau chat pelanggan tidak dibalas.
+    if e.is_private:
+        return not e.out
     return e.is_group and e.raw_text.strip().lower().startswith("/pasang")
 
 
-@client.on(events.NewMessage(incoming=True, func=boleh_perintah))
+@client.on(events.NewMessage(func=boleh_perintah))
 async def perintah(event):
     bagian = event.raw_text.strip().split()
     cmd = bagian[0].lower().split("@")[0]
     args = bagian[1:]
 
     async def balas(t):
+        if BOT_TOKEN and DATA["grup_notif"] and event.chat_id == DATA["grup_notif"]:
+            hasil = await kirim_aman(lambda: bot_api("sendMessage", {
+                "chat_id": DATA["grup_notif"], "text": t,
+                "link_preview_options": {"is_disabled": True}}))
+            if hasil:
+                return
         await kirim_aman(lambda: event.reply(t, link_preview=False))
 
     if cmd == "/pasang":
@@ -362,51 +347,31 @@ async def perintah(event):
         await balas("✅ Userbot Riski aktif.\n\n" + BANTUAN)
 
     elif cmd == "/kata":
-        daftar = "\n".join(f"• {k}" for k in DATA["kata"]) or "(kosong)"
-        await balas(f"Kata kunci ({len(DATA['kata'])}):\n{daftar}\n\n"
+        daftar = "\n".join(f"• {k}" for k in DATA[KUNCI_KATA]) or "(kosong)"
+        await balas(f"Kata kunci ({len(DATA[KUNCI_KATA])}):\n{daftar}\n\n"
+                    + ("Grup yang diarsipkan di akun 2 tidak dipantau.\n" if MODE_AKUN2 else "")
+                    + 
                     f"“[angka] set” & “open book” hanya dinotif kalau minimal {config.MIN_SET} set.")
 
     elif cmd == "/tambah":
         kata = normal(" ".join(args))
         if not kata:
             await balas("Contoh: /tambah butuh data")
-        elif kata in DATA["kata"]:
+        elif kata in DATA[KUNCI_KATA]:
             await balas(f"“{kata}” sudah ada.")
         else:
-            DATA["kata"].append(kata)
+            DATA[KUNCI_KATA].append(kata)
             simpan()
             await balas(f"✅ Ditambah: “{kata}”")
 
     elif cmd == "/hapus":
         kata = normal(" ".join(args))
-        if kata in DATA["kata"]:
-            DATA["kata"].remove(kata)
+        if kata in DATA[KUNCI_KATA]:
+            DATA[KUNCI_KATA].remove(kata)
             simpan()
             await balas(f"🗑 Dihapus: “{kata}”")
         else:
             await balas("Kata itu tidak ada. Cek dengan /kata")
-
-    elif cmd in ("/kata2", "/tambah2", "/hapus2"):
-        daftar_kata = DATA["kata_akun2"]
-        kata = normal(" ".join(args))
-        if cmd == "/kata2":
-            isi = "\n".join(f"• {k}" for k in daftar_kata) or "(kosong)"
-            await balas(f"Kata kunci akun 2 ({len(daftar_kata)}):\n{isi}\n\nGrup yang diarsipkan di akun 2 tidak dipantau.")
-        elif not kata:
-            await balas(f"Contoh: {cmd} butuh cv")
-        elif cmd == "/tambah2":
-            if kata in daftar_kata:
-                await balas(f"“{kata}” sudah ada.")
-            else:
-                daftar_kata.append(kata)
-                simpan()
-                await balas(f"✅ Ditambah untuk akun 2: “{kata}”")
-        elif kata in daftar_kata:
-            daftar_kata.remove(kata)
-            simpan()
-            await balas(f"🗑 Dihapus dari akun 2: “{kata}”")
-        else:
-            await balas("Kata itu tidak ada. Cek dengan /kata2")
 
     elif cmd == "/blokir":
         target = target_dari(event, args)
@@ -443,11 +408,10 @@ async def perintah(event):
 
     elif cmd == "/status":
         n_grup = sum(1 for d in await client.get_dialogs() if d.is_group)
-        akun2 = ("tidak aktif" if client2 is None else
-                 f"aktif ({len(ARSIP_AKUN2)} grup diarsipkan dilewati)")
+        arsip = f" ({len(ARSIP)} grup diarsipkan dilewati)" if MODE_AKUN2 else ""
         await balas(f"Status: {'⏸ dijeda' if DATA['jeda'] else '▶️ aktif'}\n"
-                    f"Grup yang diikuti Riski: {n_grup}\n"
-                    f"Akun 2 memantau: {akun2}\n"
+                    f"Yang memantau: {NAMA_PEMANTAU}\n"
+                    f"Grup yang diikuti {NAMA_PEMANTAU}: {n_grup}{arsip}\n"
                     f"Notif lewat: {'bot' if BOT_TOKEN else 'akun Riski'}\n"
                     f"Tempat notif: {'grup ini' if event.chat_id == DATA['grup_notif'] else ('grup notif' if DATA['grup_notif'] else 'chat pribadi (grup belum dipasang)')}\n"
                     f"Kata kunci: {len(DATA['kata'])}\n"
@@ -470,7 +434,7 @@ async def main():
         raise SystemExit("Isi dulu API_ID dan API_HASH di config.py")
     await client.connect()
     if not await client.is_user_authorized():
-        raise SystemExit("Belum login. Jalankan dulu:  python login.py")
+        raise SystemExit("Belum login. Jalankan dulu:  python login.py" + (" akun2" if MODE_AKUN2 else ""))
     me = await client.get_me()
     log.info("Login sebagai %s (@%s)", me.first_name, me.username)
 
@@ -481,17 +445,16 @@ async def main():
         except Exception as e:
             log.warning("Akun %s belum dikenali Riski (%s).", p, e)
 
-    try:
-        await nyalakan_akun2()
-    except Exception as e:
-        log.warning("Akun 2 gagal dinyalakan: %s", e)
+    if MODE_AKUN2:
+        if me.id not in ID_SENDIRI:
+            raise SystemExit("Sesi akun2 bukan akun sendiri. Login ulang: python login.py akun2")
+        asyncio.create_task(segarkan_arsip())
 
     tujuan = await tujuan_notif()
     if BOT_TOKEN and DATA["grup_notif"]:
         try:
             await bot_api("sendMessage", {"chat_id": DATA["grup_notif"],
-                                          "text": "✅ Userbot Riski aktif (notif lewat bot)." +
-                                          ("\nAkun 2 ikut memantau." if client2 else "")})
+                                          "text": f"✅ Pemantau CV aktif lewat {NAMA_PEMANTAU} (notif lewat bot)."})
         except Exception as e:
             log.warning("Bot belum bisa kirim ke grup notif (%s). Masukkan bot ke grup notif.", e)
     elif tujuan:
