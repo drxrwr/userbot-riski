@@ -260,6 +260,19 @@ async def proses_pesan(event, kata_kunci):
         return
 
     chat = await event.get_chat()
+    # pesan orang yang sama bisa masuk barengan dari banyak grup;
+    # diproses satu per satu supaya jadi 1 notif (bukan dobel)
+    async with KUNCI_ORANG.setdefault(uid, asyncio.Lock()):
+        await _catat_notif(chat, event, sender, teks, uid, uname)
+    if len(KUNCI_ORANG) > 2000:
+        for k in [k for k, v in KUNCI_ORANG.items() if not v.locked()][:1000]:
+            KUNCI_ORANG.pop(k, None)
+
+
+KUNCI_ORANG = {}
+
+
+async def _catat_notif(chat, event, sender, teks, uid, uname):
     sekarang = time.time()
 
     # orang yang sama sebar ke banyak grup → perbarui notif pertama saja
